@@ -124,6 +124,7 @@
       </div>
       <div id="qkForm" class="space-y-3">
         <div id="qkGps" class="text-xs rounded-xl p-2.5 border text-center font-semibold bg-slate-50 border-slate-200 text-slate-500">📍 GPS 확인 중...</div>
+        <button id="qkGpsHelp" onclick="showGpsHelp()" type="button" class="hidden w-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold px-3 py-2 rounded-xl flex items-center justify-center gap-1"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> 위치 권한 다시 설정하기</button>
         <div><label class="lbl">운영 구분</label>
           <select id="qkSession" class="inp"><option value="zero">0교시</option><option value="after">방과후</option></select>
           <p id="qkSessionHint" class="text-[11px] text-slate-400 mt-1"></p></div>
@@ -230,6 +231,7 @@
           </div>
           <div class="flex items-center gap-2">
             <button onclick="recheckLocation()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="locate" class="w-3.5 h-3.5"></i> 내 위치 측정</button>
+            <button id="btnGpsHelp" onclick="showGpsHelp()" class="hidden bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> 위치 권한 재설정 방법</button>
             <button id="btnGoAdminGps" onclick="setActiveTab('admin')" class="hidden bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-2 rounded-lg border border-indigo-200">학교 좌표 설정</button>
           </div>
         </div>
@@ -1050,7 +1052,9 @@
         if (!navigator.geolocation) return resolve({ error: '이 브라우저는 위치 정보를 지원하지 않습니다.' });
         navigator.geolocation.getCurrentPosition(
           p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-          err => resolve({ error: err.code === 1 ? '위치 권한이 거부되었습니다. 브라우저 설정에서 이 사이트의 위치 접근을 허용해주세요.' : '위치를 가져오지 못했습니다. 휴대폰 GPS(위치)를 켜주세요.' }),
+          err => resolve(err.code === 1
+            ? { error: '위치 권한이 거부되어 있습니다. 아래 "위치 권한 다시 설정하기" 버튼을 눌러 안내를 확인해주세요.', denied: true }
+            : { error: '위치를 가져오지 못했습니다. 휴대폰 GPS(위치)를 켜주세요.' }),
           { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
       });
     }
@@ -1064,6 +1068,7 @@
       const p = await getPosition();
       state.currentDist = p.error ? NaN : p.simDist != null ? p.simDist : calcHaversine(p.lat, p.lng, state.schoolLocation.lat, state.schoolLocation.lng);
       state.gpsError = p.error || '';
+      state.gpsDenied = !!p.denied;
       renderGpsBadge();
       return p;
     }
@@ -1088,10 +1093,25 @@
       const qk = $('qkGps');
       qk.className = `text-xs rounded-xl p-2.5 border text-center font-semibold ${cls}`;
       qk.innerText = !measured ? '📍 GPS 확인 중...' : isNaN(d) ? `📍 ${state.gpsError}` : ok ? `📍 학교와의 거리 ${d.toLocaleString()}m — 인증 가능` : `📍 ${d.toLocaleString()}m — 학교 ${radius()}m 밖이라 출석할 수 없습니다`;
+      if ($('qkGpsHelp')) $('qkGpsHelp').classList.toggle('hidden', !state.gpsDenied);
+      if ($('btnGpsHelp')) $('btnGpsHelp').classList.toggle('hidden', !state.gpsDenied);
     }
     async function recheckLocation() {
       await measureDistance();
-      if (isNaN(state.currentDist)) alert(state.gpsError);
+      if (isNaN(state.currentDist) && !state.gpsDenied) alert(state.gpsError);
+    }
+    function showGpsHelp() {
+      openModal('📍 위치 권한이 차단되어 있어요', `<div class="space-y-3 text-sm text-slate-700">
+        <p>브라우저가 이 사이트의 위치 접근을 <b>차단</b>으로 저장해두어서, 다시 시도해도 같은 오류가 반복됩니다. 아래 방법대로 권한을 <b>허용</b>으로 바꾼 뒤 다시 확인해주세요.</p>
+        <div class="bg-slate-50 rounded-xl p-3 space-y-1">
+          <p class="font-bold">📱 안드로이드(크롬)</p>
+          <p class="text-xs text-slate-600">주소창 왼쪽의 자물쇠(또는 ⓘ) 아이콘 탭 → 권한 → 위치 → <b>허용</b>으로 변경</p>
+        </div>
+        <div class="bg-slate-50 rounded-xl p-3 space-y-1">
+          <p class="font-bold">🍎 아이폰(사파리)</p>
+          <p class="text-xs text-slate-600">주소창의 'AA' 아이콘 → 웹사이트 설정 → 위치, 또는 설정 앱 → Safari → 웹사이트 설정 → 위치 → <b>허용</b>으로 변경</p>
+        </div>
+      </div>`, { okText: '위치 다시 확인하기', onOk: async () => { const p = await measureWithLoading(); if (p.error) throw new Error(p.error); return true; } });
     }
 
     // ===================================================================
